@@ -1,43 +1,79 @@
-// lib/pages/choose_language_page.dart
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 
 class ChooseLanguagePage extends StatelessWidget {
   ChooseLanguagePage({super.key});
 
   final List<Map<String, String>> languages = [
-    {"name": "English", "code": "en"},
-    {"name": "Français", "code": "fr"},
-    {"name": "Español", "code": "es"},
-    {"name": "Deutsch", "code": "de"},
-    {"name": "Italiano", "code": "it"},
+    {"code": "en", "name": "English"},
+    {"code": "fr", "name": "Français"},
+    {"code": "es", "name": "Español"},
+    {"code": "de", "name": "Deutsch"},
+    {"code": "it", "name": "Italiano"},
   ];
+
+  Future<void> saveLanguage(BuildContext context, String code, String name) async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Utilisateur non connecté")),
+      );
+      return;
+    }
+
+    await FirebaseFirestore.instance
+        .collection('users')
+        .doc(user.uid)
+        .update({
+      "language": code,
+      "languageName": name,
+    });
+
+    // Retour vers ProfilePage (ou autre page)
+    Navigator.pushReplacementNamed(context, '/profile');
+  }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF58A700),
       appBar: AppBar(
+        title: const Text("Choose your language"),
         backgroundColor: const Color(0xFF58A700),
-        elevation: 0,
-        title: const Text("Choose your language", style: TextStyle(color: Colors.white)),
       ),
-      body: ListView.builder(
+      body: Padding(
         padding: const EdgeInsets.all(20),
-        itemCount: languages.length,
-        itemBuilder: (context, index) {
-          final lang = languages[index];
-          return Card(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            child: ListTile(
-              title: Text(lang["name"]!, style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text(lang["code"]!),
-              trailing: const Icon(Icons.arrow_forward_ios_rounded),
-              onTap: () {
-                Navigator.pop(context, lang); // retourne {"name":..., "code":...}
-              },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              "Select a language:",
+              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
             ),
-          );
-        },
+            const SizedBox(height: 20),
+
+            Expanded(
+              child: ListView.builder(
+                itemCount: languages.length,
+                itemBuilder: (context, i) {
+                  final lang = languages[i];
+                  return Card(
+                    child: ListTile(
+                      title: Text(lang["name"]!),
+                      trailing: const Icon(Icons.arrow_forward_ios),
+                      onTap: () => saveLanguage(
+                        context,
+                        lang["code"]!,
+                        lang["name"]!,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

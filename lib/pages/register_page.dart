@@ -1,15 +1,24 @@
 import 'dart:typed_data';
+import 'dart:convert';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import "package:firebase_auth/firebase_auth.dart";
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:crypto/crypto.dart';
-import 'dart:convert';
 
 import 'profile_page.dart';
 import 'choose_language_page.dart';
+
+// ------------------------------------------------------------
+// PASSWORD HASH
+// ------------------------------------------------------------
+String hashPassword(String password) {
+  var bytes = utf8.encode(password);
+  var digest = sha256.convert(bytes);
+  return digest.toString();
+}
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -18,36 +27,27 @@ class RegisterPage extends StatefulWidget {
   State<RegisterPage> createState() => _RegisterPageState();
 }
 
-String hashPassword(String password) {
-  var bytes = utf8.encode(password);
-  var digest = sha256.convert(bytes);
-  return digest.toString();
-}
-
 class _RegisterPageState extends State<RegisterPage> {
   final _formKey = GlobalKey<FormState>();
   final _auth = FirebaseAuth.instance;
 
   final nameController = TextEditingController();
   final lastNameController = TextEditingController();
+  final usernameController = TextEditingController();
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
   final confirmPasswordController = TextEditingController();
   final reasonController = TextEditingController();
 
   Uint8List? _webImage;
-
-  String selectedLevel = "Beginner";
+  String selectedLang = "English";
+  String selectedLevel = "beginner";
 
   bool _isLoading = false;
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
 
-  final GoogleSignIn _googleSignIn = GoogleSignIn(
-    clientId: '550162301489-scf5soje1puqmc249hdi7tqssucq8gpu.apps.googleusercontent.com',
-    scopes: ['email', 'profile'],
-  );
-
+  // PICK IMAGE
   Future<void> _pickImage() async {
     final picker = ImagePicker();
     final pickedFile = await picker.pickImage(source: ImageSource.gallery);
@@ -59,13 +59,13 @@ class _RegisterPageState extends State<RegisterPage> {
     }
   }
 
-  // 🔥 REGISTER + CHOIX DE LANGUE
+  // REGISTER NORMAL
   Future<void> _register() async {
     if (!_formKey.currentState!.validate()) return;
 
     if (passwordController.text != confirmPasswordController.text) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Passwords do not match"), backgroundColor: Color(0xFFEF4444)),
+        const SnackBar(content: Text("Passwords do not match"), backgroundColor: Colors.red),
       );
       return;
     }
@@ -73,13 +73,11 @@ class _RegisterPageState extends State<RegisterPage> {
     try {
       setState(() => _isLoading = true);
 
-      // 1️⃣ Create user Auth
       final userCred = await _auth.createUserWithEmailAndPassword(
         email: emailController.text.trim(),
         password: passwordController.text.trim(),
       );
 
-      // 2️⃣ Upload image
       String? imageUrl;
       if (_webImage != null) {
         final ref = FirebaseStorage.instance
@@ -90,60 +88,100 @@ class _RegisterPageState extends State<RegisterPage> {
         imageUrl = await ref.getDownloadURL();
       }
 
-      // 3️⃣ Ask language AFTER register
-      final langSelected = await Navigator.push(
-        context,
-        MaterialPageRoute(builder: (context) => ChooseLanguagePage()),
-      );
-
-      if (langSelected == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("Please choose a language"), backgroundColor: Color(0xFFEF4444)),
-        );
-        return;
-      }
-
-      final String languageName = langSelected["name"];
-      final String languageCode = langSelected["code"];
-
-      print("🔥 LANGUAGE CHOSEN: $languageName ($languageCode)");
-
       String hashedPassword = hashPassword(passwordController.text.trim());
 
-      // 4️⃣ Save user Firestore
       await FirebaseFirestore.instance
           .collection('users')
           .doc(userCred.user!.uid)
           .set({
         'firstName': nameController.text.trim(),
         'lastName': lastNameController.text.trim(),
+        'username': usernameController.text.trim(),
         'email': emailController.text.trim(),
         'photoUrl': imageUrl ?? '',
-        'languageName': languageName,
-        'language': languageCode,
+        'language': '',
         'level': selectedLevel,
         'reason': reasonController.text.trim(),
         'role': 'user',
+        'points': 0,
         'createdAt': FieldValue.serverTimestamp(),
         'modpass': hashedPassword,
         'configmodpass': true,
       });
 
-      // 5️⃣ Success → profile
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("🎉 Account created successfully!"), backgroundColor: Colors.green),
+      );
+
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (context) => ProfilePage(user: userCred.user!)),
+        MaterialPageRoute(builder: (context) => ChooseLanguagePage()),
       );
 
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Error: ${e.toString()}"), backgroundColor: const Color(0xFFEF4444)),
+        SnackBar(content: Text("Error: $e"), backgroundColor: Colors.red),
       );
     } finally {
       setState(() => _isLoading = false);
     }
   }
 
+  // GOOGLE SIGN-IN
+  final GoogleSignIn _googleSignIn = GoogleSignIn(
+    scopes: ['email', 'profile'],
+  );
+
+  Future<void> _signInWithGoogle() async {
+    try {
+      final googleUser = await _googleSignIn.signIn();
+      if (googleUser == null) return;
+
+      final googleAuth = await googleUser.authentication;
+
+      final credential = GoogleAuthProvider.credential(
+        accessToken: googleAuth.accessToken,
+        idToken: googleAuth.idToken,
+      );
+
+      final userCred = await _auth.signInWithCredential(credential);
+
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userCred.user!.uid)
+          .get();
+
+      if (!userDoc.exists) {
+        await FirebaseFirestore.instance
+            .collection('users')
+            .doc(userCred.user!.uid)
+            .set({
+          'firstName': userCred.user!.displayName ?? '',
+          'email': userCred.user!.email,
+          'photoUrl': userCred.user!.photoURL ?? '',
+          'username': userCred.user!.displayName ?? '',
+          'language': '',
+          'level': 'beginner',
+          'reason': '',
+          'points': 0,
+          'role': 'user',
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      }
+
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (context) => ChooseLanguagePage()),
+      );
+
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Google Sign-In failed: $e")),
+      );
+    }
+  }
+
+  // UI
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -151,168 +189,135 @@ class _RegisterPageState extends State<RegisterPage> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF58A700),
         elevation: 0,
-        leading: IconButton(
-            icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
-            onPressed: () => Navigator.pop(context)),
-        title: const Text("Create Account",
-            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 20)),
+        title: const Text("Create Account", style: TextStyle(color: Colors.white)),
         centerTitle: true,
       ),
+      body: Column(
+        children: [
+          GestureDetector(
+            onTap: _pickImage,
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              child: CircleAvatar(
+                radius: 45,
+                backgroundColor: Colors.white,
+                backgroundImage: _webImage != null ? MemoryImage(_webImage!) : null,
+                child: _webImage == null
+                    ? const Icon(Icons.person, size: 40, color: Colors.green)
+                    : null,
+              ),
+            ),
+          ),
 
-      // =======================
-      // TON UI ORIGINAL 🔽
-      // =======================
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+              ),
+              child: SingleChildScrollView(
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    children: [
+                      _textField(nameController, "First Name", Icons.person),
+                      _textField(lastNameController, "Last Name", Icons.person),
+                      _textField(usernameController, "Username", Icons.person),
+                      _textField(emailController, "Email", Icons.email),
 
-      body: SafeArea(
-        child: Column(
-          children: [
-            Container(
-              height: 120,
-              color: const Color(0xFF58A700),
-              child: Center(
-                child: GestureDetector(
-                  onTap: _pickImage,
-                  child: CircleAvatar(
-                    radius: 40,
-                    backgroundColor: Colors.white,
-                    backgroundImage:
-                    _webImage != null ? MemoryImage(_webImage!) : null,
-                    child: _webImage == null
-                        ? const Icon(Icons.person_add, size: 40, color: Color(0xFF58A700))
-                        : null,
+                      _passwordField(passwordController, "Password", _obscurePassword,
+                              () => setState(() => _obscurePassword = !_obscurePassword)),
+
+                      _passwordField(confirmPasswordController, "Confirm Password",
+                          _obscureConfirmPassword,
+                              () => setState(() => _obscureConfirmPassword = !_obscureConfirmPassword)),
+
+                      const SizedBox(height: 10),
+                      const Text("Choose your level:", style: TextStyle(fontSize: 16)),
+
+                      DropdownButton<String>(
+                        value: selectedLevel,
+                        items: const [
+                          DropdownMenuItem(value: "beginner", child: Text("Beginner")),
+                          DropdownMenuItem(value: "intermediate", child: Text("Intermediate")),
+                          DropdownMenuItem(value: "advanced", child: Text("Advanced")),
+                        ],
+                        onChanged: (v) => setState(() => selectedLevel = v!),
+                      ),
+
+                      const SizedBox(height: 25),
+
+                      _isLoading
+                          ? const CircularProgressIndicator()
+                          : ElevatedButton(
+                        onPressed: _register,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.green,
+                          minimumSize: const Size(double.infinity, 50),
+                        ),
+                        child: const Text("Create Account",
+                            style: TextStyle(color: Colors.white)),
+                      ),
+
+                      const SizedBox(height: 20),
+
+                      OutlinedButton.icon(
+                        onPressed: _signInWithGoogle,
+                        icon: const Icon(Icons.g_mobiledata, size: 30),
+                        label: const Text("Sign up with Google"),
+                      ),
+                    ],
                   ),
                 ),
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
 
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.all(24),
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-                ),
-                child: SingleChildScrollView(
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      children: [
-
-                        _input(nameController, "First Name"),
-                        _input(lastNameController, "Last Name"),
-                        _input(emailController, "Email"),
-
-                        _password(passwordController, "Password", true),
-                        _password(confirmPasswordController, "Confirm Password", false),
-
-                        const SizedBox(height: 16),
-
-                        // LEVEL
-                        DropdownButtonFormField(
-                          value: selectedLevel,
-                          decoration: _decor("Level"),
-                          items: ["Beginner", "Intermediate", "Advanced"]
-                              .map((e) => DropdownMenuItem(value: e, child: Text(e)))
-                              .toList(),
-                          onChanged: (v) => setState(() => selectedLevel = v!),
-                        ),
-
-                        const SizedBox(height: 16),
-
-                        _input(reasonController, "Why do you want to learn?", maxLines: 2),
-
-                        const SizedBox(height: 32),
-
-                        // REGISTER BUTTON
-                        Container(
-                          height: 54,
-                          width: double.infinity,
-                          decoration: BoxDecoration(
-                              gradient: const LinearGradient(
-                                  colors: [Color(0xFF87D300), Color(0xFF58A700)]),
-                              borderRadius: BorderRadius.circular(14)),
-                          child: Material(
-                            color: Colors.transparent,
-                            child: InkWell(
-                              onTap: _isLoading ? null : _register,
-                              child: Center(
-                                child: _isLoading
-                                    ? const CircularProgressIndicator(color: Colors.white)
-                                    : const Text("CREATE ACCOUNT",
-                                    style: TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 16)),
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        const SizedBox(height: 20),
-
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+  // UI HELPERS
+  Widget _textField(TextEditingController c, String label, IconData icon) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: TextFormField(
+        controller: c,
+        validator: (v) => v!.isEmpty ? "Required" : null,
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: Icon(icon, color: Colors.green),
+          filled: true,
+          fillColor: const Color(0xFFF8FAFC),
+          border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
         ),
       ),
     );
   }
 
-  // UI Components
-  Widget _input(TextEditingController c, String label,
-      {int maxLines = 1}) {
+  Widget _passwordField(
+      TextEditingController c, String label, bool obscure, VoidCallback toggle) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      child: TextFormField(
-        controller: c,
-        maxLines: maxLines,
-        validator: (v) => v!.isEmpty ? "Required" : null,
-        decoration: _decor(label),
-      ),
-    );
-  }
-
-  Widget _password(TextEditingController c, String label, bool first) {
-    bool obscure = first ? _obscurePassword : _obscureConfirmPassword;
-
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: const EdgeInsets.only(bottom: 12),
       child: TextFormField(
         controller: c,
         obscureText: obscure,
         validator: (v) => v!.isEmpty ? "Required" : null,
-        decoration: _decor(label).copyWith(
+        decoration: InputDecoration(
+          labelText: label,
+          prefixIcon: const Icon(Icons.lock, color: Colors.green),
           suffixIcon: IconButton(
-            icon: Icon(
-                obscure ? Icons.visibility_off : Icons.visibility,
-                color: const Color(0xFF64748B)),
-            onPressed: () {
-              setState(() {
-                if (first) {
-                  _obscurePassword = !_obscurePassword;
-                } else {
-                  _obscureConfirmPassword = !_obscureConfirmPassword;
-                }
-              });
-            },
+            icon: Icon(obscure ? Icons.visibility_off : Icons.visibility,
+                color: Colors.grey),
+            onPressed: toggle,
           ),
+          filled: true,
+          fillColor: const Color(0xFFF8FAFC),
+          border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
         ),
-      ),
-    );
-  }
-
-  InputDecoration _decor(String label) {
-    return InputDecoration(
-      labelText: label,
-      filled: true,
-      fillColor: const Color(0xFFF8FAFC),
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide.none,
       ),
     );
   }

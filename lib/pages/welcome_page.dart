@@ -62,7 +62,8 @@ class WelcomePage extends StatelessWidget {
                             ],
                           ),
                           child: ClipOval(
-                            child: Image.asset('images/im2.png',
+                            child: Image.asset(
+                              'images/im2.png',
                               fit: BoxFit.cover,
                               errorBuilder: (context, error, stackTrace) {
                                 return Container(
@@ -148,7 +149,7 @@ class WelcomePage extends StatelessWidget {
 
                   // Get Started button - LARGEUR RÉDUITE
                   Container(
-                    width: 250, // ↦ Largeur fixe réduite au lieu de double.infinity
+                    width: 250,
                     height: 50,
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(

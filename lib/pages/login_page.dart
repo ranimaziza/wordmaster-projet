@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:google_sign_in/google_sign_in.dart';
-import 'Profile_Page.dart';
+import 'profile_page.dart';
 import 'register_page.dart';
 
 class LoginPage extends StatefulWidget {
@@ -26,23 +26,30 @@ class _LoginPageState extends State<LoginPage> {
     scopes: ['email', 'profile'],
   );
 
+  // -------------------------------
+  // ✔ NOUVELLE VERSION POUR REDIRECTION
+  // -------------------------------
+  void goToProfile() {
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const ProfilePage(), // ✔ nouvelle syntaxe
+      ),
+    );
+  }
+
   Future<void> _signInWithEmail() async {
     if (!_formKey.currentState!.validate()) return;
 
     try {
       setState(() => _isLoading = true);
 
-      UserCredential userCred = await _auth.signInWithEmailAndPassword(
+      await _auth.signInWithEmailAndPassword(
         email: emailController.text.trim(),
         password: passwordController.text.trim(),
       );
 
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => ProfilePage(user: userCred.user!),
-        ),
-      );
+      goToProfile(); // ✔ mise à jour redirection
     } on FirebaseAuthException catch (e) {
       String errorMessage = "Login failed";
       if (e.code == 'user-not-found') {
@@ -82,14 +89,9 @@ class _LoginPageState extends State<LoginPage> {
         idToken: googleAuth.idToken,
       );
 
-      UserCredential userCred = await _auth.signInWithCredential(credential);
+      await _auth.signInWithCredential(credential);
 
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(
-          builder: (context) => ProfilePage(user: userCred.user!),
-        ),
-      );
+      goToProfile(); // ✔ mise à jour redirection
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -217,10 +219,7 @@ class _LoginPageState extends State<LoginPage> {
                         Align(
                           alignment: Alignment.centerRight,
                           child: TextButton(
-                            onPressed: () {
-                              // Add forgot password logic
-                              _showForgotPasswordDialog();
-                            },
+                            onPressed: _showForgotPasswordDialog,
                             style: TextButton.styleFrom(
                               foregroundColor: const Color(0xFF58A700),
                             ),
@@ -554,7 +553,6 @@ class _LoginPageState extends State<LoginPage> {
           ),
           ElevatedButton(
             onPressed: () {
-              // Add password reset logic
               Navigator.pop(context);
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(

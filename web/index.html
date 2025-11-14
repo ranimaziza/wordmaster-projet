@@ -31,6 +31,26 @@
 
   <title>word_master</title>
   <link rel="manifest" href="manifest.json">
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js"></script>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyA24-3hnfmqqeq5OE66NgOOoKaognAFA9I",
+      authDomain: "wordmaster-app-94f6d.firebaseapp.com",
+      projectId: "wordmaster-app-94f6d",
+      storageBucket: "wordmaster-app-94f6d.firebasestorage.app",
+      messagingSenderId: "550162301489",
+      appId: "1:550162301489:web:2e96b1c5d8209d37590b10",
+      measurementId: "G-5LF47BSJ92"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+  </script>
+
+
 </head>
 <body>
   <script src="flutter_bootstrap.js" async></script>
